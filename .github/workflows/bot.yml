@@ -1,0 +1,65 @@
+name: Alertes jeux gratuits
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  alertes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+        run: |
+          python3 - <<'FIN'
+          import json, os, time, urllib.request
+          from pathlib import Path
+
+          WEBHOOK = os.environ["WEBHOOK_URL"]
+          VUS = Path("deja_annonces.json")
+          API = "https://www.gamerpower.com/api/giveaways?type=game"
+          PLATEFORMES = ("steam", "epic", "gog", "ubisoft", "uplay", "origin", "ea app")
+          AGENT = {"User-Agent": "alertes-jeux-gratuits/1.0"}
+
+          with urllib.request.urlopen(urllib.request.Request(API, headers=AGENT), timeout=20) as r:
+              offres = json.load(r)
+          if not isinstance(offres, list):
+              offres = []
+
+          vus = set(json.loads(VUS.read_text())) if VUS.exists() else set()
+
+          for o in offres:
+              if o["id"] in vus or not any(p in o["platforms"].lower() for p in PLATEFORMES):
+                  continue
+              message = {"embeds": [{
+                  "title": o["title"][:256],
+                  "url": o["open_giveaway_url"],
+                  "description": o.get("description", "")[:300],
+                  "color": 0x2ECC71,
+                  "image": {"url": o.get("image", "")},
+                  "fields": [
+                      {"name": "Plateforme", "value": o["platforms"]},
+                      {"name": "Fin", "value": o.get("end_date") or "?"},
+                  ],
+                  "footer": {"text": "Source : GamerPower.com"},
+              }]}
+              requete = urllib.request.Request(
+                  WEBHOOK, data=json.dumps(message).encode(),
+                  headers={**AGENT, "Content-Type": "application/json"})
+              urllib.request.urlopen(requete, timeout=20).close()
+              vus.add(o["id"])
+              VUS.write_text(json.dumps(sorted(vus)))
+              time.sleep(2)
+
+          VUS.write_text(json.dumps(sorted(vus)))
+          FIN
+      - name: Sauvegarder les annonces
+        if: always()
+        run: |
+          [ -f deja_annonces.json ] || exit 0
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add deja_annonces.json
+          git diff --cached --quiet || (git commit -m "maj" && git push)
