@@ -32,7 +32,7 @@ jobs:
           vus = set(json.loads(VUS.read_text())) if VUS.exists() else set()
 
           for o in offres:
-              if o["id"] in vus or not any(p in o["platforms"].lower() for p in PLATEFORMES):
+              if o["id"] in vus:
                   continue
               genre = o.get("type", "").lower()
               if genre == "dlc":
