@@ -36,10 +36,16 @@ jobs:
               offres = []
 
           vus = set(json.loads(VUS.read_text())) if VUS.exists() else set()
+          maintenant = time.strftime("%Y-%m-%d %H:%M:%S")
+          limite_dlc = time.strftime("%Y-%m-%d", time.localtime(time.time() - 90 * 86400))
 
           for o in offres:
               p = o["platforms"].lower()
               genre = o.get("type", "").lower()
+              if o["end_date"] < maintenant:
+                  continue
+              if genre == "dlc" and o["published_date"] < limite_dlc:
+                  continue
               if genre == "dlc":
                   sorte = "DLC"
               elif genre != "game" or "key" in o["title"].lower():
