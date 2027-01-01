@@ -1,7 +1,7 @@
 name: Alertes jeux gratuits
 on:
   schedule:
-        - cron: "7,37 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -11,15 +11,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - env:
-          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          WEBHOOK_JEUX: ${{ secrets.WEBHOOK_JEUX }}
+          WEBHOOK_DLC: ${{ secrets.WEBHOOK_DLC }}
+          WEBHOOK_GIVEAWAY: ${{ secrets.WEBHOOK_GIVEAWAY }}
         run: |
           python3 - <<'FIN'
           import json, os, time, urllib.request
           from pathlib import Path
 
-          WEBHOOK = os.environ["WEBHOOK_URL"]
           VUS = Path("deja_annonces.json")
-          API = "https://www.gamerpower.com/api/giveaways?type=game"
+          API = "https://www.gamerpower.com/api/giveaways"
           PLATEFORMES = ("steam", "epic", "gog", "ubisoft", "uplay", "origin", "ea app")
           AGENT = {"User-Agent": "alertes-jeux-gratuits/1.0"}
 
@@ -33,6 +34,13 @@ jobs:
           for o in offres:
               if o["id"] in vus or not any(p in o["platforms"].lower() for p in PLATEFORMES):
                   continue
+              genre = o.get("type", "").lower()
+              if genre == "dlc":
+                  salon = "WEBHOOK_DLC"
+              elif genre != "game" or "key" in o["title"].lower():
+                  salon = "WEBHOOK_GIVEAWAY"
+              else:
+                  salon = "WEBHOOK_JEUX"
               message = {"embeds": [{
                   "title": o["title"][:256],
                   "url": o["open_giveaway_url"],
@@ -46,7 +54,7 @@ jobs:
                   "footer": {"text": "Source : GamerPower.com"},
               }]}
               requete = urllib.request.Request(
-                  WEBHOOK, data=json.dumps(message).encode(),
+                  os.environ[salon], data=json.dumps(message).encode(),
                   headers={**AGENT, "Content-Type": "application/json"})
               urllib.request.urlopen(requete, timeout=20).close()
               vus.add(o["id"])
