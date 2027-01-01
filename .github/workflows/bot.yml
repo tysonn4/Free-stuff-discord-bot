@@ -1,7 +1,5 @@
 name: Alertes jeux gratuits
 on:
-  schedule:
-    - cron: "7,37 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,6 +12,12 @@ jobs:
           WEBHOOK_JEUX: ${{ secrets.WEBHOOK_JEUX }}
           WEBHOOK_DLC: ${{ secrets.WEBHOOK_DLC }}
           WEBHOOK_GIVEAWAY: ${{ secrets.WEBHOOK_GIVEAWAY }}
+          WEBHOOK_CONSOLE_JEUX: ${{ secrets.WEBHOOK_CONSOLE_JEUX }}
+          WEBHOOK_CONSOLE_DLC: ${{ secrets.WEBHOOK_CONSOLE_DLC }}
+          WEBHOOK_CONSOLE_GIVEAWAY: ${{ secrets.WEBHOOK_CONSOLE_GIVEAWAY }}
+          WEBHOOK_MOBILE_JEUX: ${{ secrets.WEBHOOK_MOBILE_JEUX }}
+          WEBHOOK_MOBILE_DLC: ${{ secrets.WEBHOOK_MOBILE_DLC }}
+          WEBHOOK_MOBILE_GIVEAWAY: ${{ secrets.WEBHOOK_MOBILE_GIVEAWAY }}
         run: |
           python3 - <<'FIN'
           import json, os, time, urllib.request
@@ -21,8 +25,10 @@ jobs:
 
           VUS = Path("deja_annonces.json")
           API = "https://www.gamerpower.com/api/giveaways"
-          PLATEFORMES = ("steam", "epic", "gog", "ubisoft", "uplay", "origin", "ea app")
           AGENT = {"User-Agent": "alertes-jeux-gratuits/1.0"}
+          PC = ("pc", "steam", "epic", "gog", "itch", "drm", "ubisoft", "origin", "battle", "vr")
+          CONSOLE = ("playstation", "xbox", "switch")
+          MOBILE = ("android", "ios")
 
           with urllib.request.urlopen(urllib.request.Request(API, headers=AGENT), timeout=20) as r:
               offres = json.load(r)
@@ -32,19 +38,24 @@ jobs:
           vus = set(json.loads(VUS.read_text())) if VUS.exists() else set()
 
           for o in offres:
-              if o["id"] in vus:
-                  continue
+              p = o["platforms"].lower()
               genre = o.get("type", "").lower()
               if genre == "dlc":
-                  salon = "WEBHOOK_DLC"
+                  sorte = "DLC"
               elif genre != "game" or "key" in o["title"].lower():
-                  salon = "WEBHOOK_GIVEAWAY"
+                  sorte = "GIVEAWAY"
               else:
-                  salon = "WEBHOOK_JEUX"
+                  sorte = "JEUX"
+              salons = []
+              if any(x in p for x in CONSOLE):
+                  salons.append("WEBHOOK_CONSOLE_" + sorte)
+              if any(x in p for x in MOBILE):
+                  salons.append("WEBHOOK_MOBILE_" + sorte)
+              if (any(x in p for x in PC) or not salons) and o["id"] not in vus:
+                  salons.append("WEBHOOK_" + sorte)
               message = {"embeds": [{
                   "title": o["title"][:256],
                   "url": o["open_giveaway_url"],
-                  "description": o.get("description", "")[:300],
                   "color": 0x2ECC71,
                   "image": {"url": o.get("image", "")},
                   "fields": [
@@ -53,15 +64,20 @@ jobs:
                   ],
                   "footer": {"text": "Source : GamerPower.com"},
               }]}
-              requete = urllib.request.Request(
-                  os.environ[salon], data=json.dumps(message).encode(),
-                  headers={**AGENT, "Content-Type": "application/json"})
-              urllib.request.urlopen(requete, timeout=20).close()
-              vus.add(o["id"])
-              VUS.write_text(json.dumps(sorted(vus)))
-              time.sleep(2)
+              for salon in salons:
+                  cle = f"{o['id']}:{salon}"
+                  url = os.environ.get(salon)
+                  if cle in vus or not url:
+                      continue
+                  requete = urllib.request.Request(
+                      url, data=json.dumps(message).encode(),
+                      headers={**AGENT, "Content-Type": "application/json"})
+                  urllib.request.urlopen(requete, timeout=20).close()
+                  vus.add(cle)
+                  VUS.write_text(json.dumps(sorted(vus, key=str)))
+                  time.sleep(2)
 
-          VUS.write_text(json.dumps(sorted(vus)))
+          VUS.write_text(json.dumps(sorted(vus, key=str)))
           FIN
       - name: Sauvegarder les annonces
         if: always()
